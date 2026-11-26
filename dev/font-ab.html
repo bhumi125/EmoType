@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <title>EMOTYPE · Font A/B fine-tune (dev only)</title>
+  <style>
+    body { margin: 0; padding: 24px; background: #0e0a24; color: #f5f2ff; font-family: "Noto Sans Thai Variable", system-ui, sans-serif; }
+    h1 { font-size: 16px; letter-spacing: .2em; font-weight: 500; margin: 0 0 4px; }
+    .bar { display: flex; gap: 10px 14px; flex-wrap: wrap; align-items: end; margin: 12px 0 8px; font-size: 13px; }
+    .bar label { display: flex; flex-direction: column; gap: 3px; color: #cfc8ff; }
+    select, button, input { font: inherit; padding: 5px 8px; border-radius: 8px; border: 1px solid #555; background: #1b1440; color: #fff; }
+    input[type=number] { width: 72px; }
+    fieldset { border: 1px solid #ffffff22; border-radius: 10px; padding: 8px 12px; display: flex; gap: 10px 14px; flex-wrap: wrap; align-items: end; }
+    legend { font: 500 11px system-ui; letter-spacing: .14em; color: #ffd9a0; }
+    .status { font-size: 12px; color: #ffd9a0; margin: 6px 0 10px; }
+    table { border-collapse: separate; border-spacing: 14px 14px; }
+    th { font: 500 12px system-ui; letter-spacing: .1em; color: #cfc8ff; text-align: left; max-width: 300px; }
+    td { vertical-align: top; }
+    canvas { width: 300px; aspect-ratio: 3/4; border-radius: 10px; border: 1px solid #ffffff33; display: block; }
+    .note { font: 11px system-ui; color: #ffd9a0; margin-top: 4px; max-width: 300px; min-height: 14px; }
+    .note.ok { color: #9fe3b0; }
+    .glyphs { font-size: 44px; line-height: 1.9; padding: 10px 18px; border-radius: 12px; background: #1b1440; border: 1px solid #ffffff22; margin: 6px 0 8px; }
+    .glyphs small { display: block; font: 12px system-ui; color: #aaa; line-height: 1.4; letter-spacing: .1em; }
+    code { color: #ffd9a0; }
+  </style>
+</head>
+<body>
+  <h1>EMOTYPE — FONT A/B FINE-TUNE (DEV ONLY)</h1>
+  <p style="font-size:13px;color:#aaa;margin:0;max-width:980px">
+    A = ค่าที่ใช้จริง (<code>FONT_REGISTRY</code> + <code>ART_DIRECTION</code>) · B = ค่าทดลองจากฟอร์มนี้ ส่งผ่าน <code>fontOverride</code> เฉพาะหน้านี้ — ไฟล์ Registry ไม่ถูกแก้
+    · Renderer / palette / motion / seed เหมือนกันทั้งสองฝั่ง · ค่าใน URL แชร์ให้ทีมดูผลเดียวกันได้ · วางไฟล์ฟอนต์ใน <code>public/fonts/</code> ก่อน
+  </p>
+  <div class="bar">
+    <label>typographyPreset <select id="preset"></select></label>
+    <fieldset>
+      <legend>B · ทดลอง</legend>
+      <label>main <select id="main"></select></label>
+      <label>accent <select id="accent"></select></label>
+      <label>heroScale (ว่าง = ตามตาราง) <input id="heroScale" type="number" step="0.05" min="1" max="1.6" /></label>
+      <label>trackingEm <input id="trackingEm" type="number" step="0.01" min="-0.05" max="0.2" /></label>
+      <label>lineHeight <input id="lineHeight" type="number" step="0.02" min="0" max="1.6" /></label>
+      <label>strokeEm <input id="strokeEm" type="number" step="0.002" min="0" max="0.05" /></label>
+      <label>halo <input id="halo" type="number" step="0.05" min="0" max="1" /></label>
+      <label>glow <input id="glow" type="number" step="0.05" min="0" max="1.5" /></label>
+      <button id="reset" type="button">B = A</button>
+    </fieldset>
+    <button id="go">render</button>
+  </div>
+  <div class="status" id="status"></div>
+  <div id="glyphs"></div>
+  <table id="tbl"></table>
+  <script type="module">
+    import "@fontsource-variable/noto-sans-thai";
+    import "@fontsource-variable/noto-serif-thai";
+    import "@fontsource-variable/jost";
+    import { createScene, drawPoster, ensurePosterFonts, POSTER_W } from "/src/lib/posterRenderer.js";
+    import { FONTS, FONT_REGISTRY, ART_DIRECTION, loadFontFamily, fontStatus } from "/src/lib/fontRegistry.js";
+
+    const FAMILY_FOR = {
+      "angular-tension": ["burn-fracture", ["#3A0F1A", "#C0392B", "#FF8A4C"]],
+      "light-dissolving": ["mist-dissolve", ["#3A4660", "#8A9BB8", "#C9D2E3"]],
+      "airy-display": ["solar-silk", ["#8A4B2E", "#F2B36B", "#FFE2A8"]],
+      "controlled-offset": ["nervous-haze", ["#2B2540", "#6B5E8C", "#A99CC9"]],
+      "balanced-air": ["gentle-veil", ["#A9BFCD", "#E0DDE8", "#B5D8D9"]],
+      "compressed-readable": ["granular-liquid", ["#3B3A2A", "#7D7A52", "#B8B48A"]],
+      "sudden-reveal": ["radiant-bloom", ["#4A2A7A", "#F2C6FF", "#FFF2B8"]],
+      "purposeful-slant": ["forward-tension", ["#1E3050", "#4F8FC0", "#A8E0F0"]]
+    };
+    // same texts as font-compare.html: short · medium · vowel/tone-heavy · long
+    const LONG = "วันนี้รู้สึกหลายอย่างปนกันจนพูดไม่ถูก แต่ก็อยากจดไว้ให้ตัวเองได้อ่านในวันพรุ่งนี้";
+    const TEXTS_BY = {
+      "angular-tension": ["วันนี้โกรธมาก", "ทำไมต้องเป็นฉันทุกครั้ง", "เจ็บใจที่สุด ไม่ไหวแล้วนะ", LONG],
+      "airy-display": ["ดีใจจังเลย", "วันนี้ได้ทำสิ่งที่ชอบทั้งวัน", "ยิ้มกว้างที่สุด ปู่ย่าก็ชื่นใจ", LONG],
+      "light-dissolving": ["เหนื่อยเหลือเกิน", "วันนี้ผิดหวังมาก", "น้ำตาไหลเงียบ ๆ ไม่อยากคุยกับใคร", LONG],
+      "controlled-offset": ["กังวลนิดหน่อย", "ไม่แน่ใจว่าจะผ่านไหม", "ใจเต้นแรง กลัวพรุ่งนี้จะพัง", LONG],
+      "balanced-air": ["พักก่อนก็ได้นะ", "ขอพักหน่อยนะ", "โล่งใจที่สุด ได้หายใจลึก ๆ แล้ว", LONG],
+      "compressed-readable": ["ไม่ชอบเลย", "รู้สึกขยะแขยงนิด ๆ", "ฝืดคอ กลืนไม่ลงจริง ๆ นี่แหละ", LONG],
+      "sudden-reveal": ["ว้าว! สุดยอด", "ไม่น่าเชื่อเลยว่าจะได้", "ตื่นเต้นสุด ๆ ปิ๊งไอเดียใหม่!", LONG],
+      "purposeful-slant": ["ไปต่อให้ถึง", "ก้าวไปข้างหน้า", "สู้ต่อไม่ถอย ฝันยังไม่จบ ปีนี้แหละ", LONG]
+    };
+    const GLYPHS = "ปั้น ปี่ ฟื้น ฝุ่น ญี่ปุ่น ฎีกา ฐาน ฤๅษี กุ๊ก จ๊ะ น้ำ ผู้ใหญ่ สู้ ที่สุด";
+    const TUNE = ["heroScale", "trackingEm", "lineHeight", "strokeEm", "halo", "glow"];
+    const $ = (id) => document.getElementById(id);
+
+    for (const k of Object.keys(FONT_REGISTRY)) $("preset").add(new Option(k, k));
+    for (const f of Object.keys(FONTS)) { $("main").add(new Option(f, f)); $("accent").add(new Option(f, f)); }
+
+    const q = new URLSearchParams(location.search);
+    if (q.get("preset") && FONT_REGISTRY[q.get("preset")]) $("preset").value = q.get("preset");
+
+    function setB(fromUrl) {
+      const p = $("preset").value;
+      const A = FONT_REGISTRY[p], ad = ART_DIRECTION[p] || {};
+      $("main").value = (fromUrl && q.get("main")) || A.main;
+      $("accent").value = (fromUrl && q.get("accent")) || A.accent;
+      for (const k of TUNE) $(k).value = (fromUrl && q.get(k)) ?? ad[k] ?? "";
+    }
+    const readB = () => {
+      const o = { main: $("main").value, accent: $("accent").value };
+      for (const k of TUNE) if ($(k).value !== "") o[k] = Number($(k).value);
+      return o;
+    };
+    const fmt = (pair, ad) => {
+      const parts = TUNE.filter((k) => ad[k] !== undefined).map((k) => `${k} ${ad[k]}`);
+      if (ad.heroScale === undefined && ad.heroScaleByLongestLine) parts.unshift("hero auto " + ad.heroScaleByLongestLine.map((e) => `≤${e.maxGraphemes === Infinity ? "∞" : e.maxGraphemes}:×${e.scale}`).join(" "));
+      return `${pair.main} / ${pair.accent}` + (parts.length ? ` · ${parts.join(", ")}` : "");
+    };
+
+    function check(scene) {
+      const L = scene.layout, out = [];
+      if (scene.fontNotes.length) out.push("fallback: " + scene.fontNotes.join(" · "));
+      if ([...L.headItems, ...L.restItems].some((it) => it.x < POSTER_W * 0.06 || it.x + it.w > POSTER_W * 0.94)) out.push("⚠ ล้นกรอบแนวนอน");
+      if (L.restItems.some((it) => it.line.endsWith("…"))) out.push("⚠ บรรทัดรองถูกตัด (…)");
+      out.push(`head ${Math.round(L.headSize)}px${L.heroUsed > 1 ? ` (hero ×${L.heroUsed})` : ""} · accent ${Math.round(L.restSize)}px`);
+      return out;
+    }
+
+    async function render() {
+      const preset = $("preset").value;
+      const A = FONT_REGISTRY[preset], adA = ART_DIRECTION[preset] || {};
+      const B = readB();
+      const url = new URLSearchParams({ preset, ...Object.fromEntries(Object.entries(B).map(([k, v]) => [k, String(v)])) });
+      history.replaceState(null, "", "?" + url);
+      await ensurePosterFonts();
+      const fams = [...new Set([A.main, A.accent, B.main, B.accent])];
+      await Promise.all(fams.map(loadFontFamily));
+      $("status").textContent = fams.map((f) => `${f}: ${fontStatus(f)}`).join(" · ");
+
+      $("glyphs").innerHTML = "";
+      for (const f of fams) {
+        const div = document.createElement("div");
+        div.className = "glyphs";
+        div.style.fontFamily = `"${f}", "Noto Sans Thai Variable"`;
+        div.innerHTML = `<small>${f}</small>${GLYPHS}`;
+        $("glyphs").append(div);
+      }
+
+      const [family, palette] = FAMILY_FOR[preset];
+      const visual = { palette, blur: 20, fontWeight: 350, flowSpeed: 0.35, letterSpacing: "0.04em", layerCount: 3, distortion: 0.12, style: "aurora-typography", visualFamily: family, typographyPreset: preset };
+      const adB = Object.fromEntries(TUNE.filter((k) => B[k] !== undefined).map((k) => [k, B[k]]));
+      if (B.heroScale === undefined && adA.heroScaleByLongestLine) adB.heroScaleByLongestLine = adA.heroScaleByLongestLine;
+      $("tbl").innerHTML = `<tr><th>A · ใช้จริง<br>${fmt(A, adA)}</th><th>B · ทดลอง<br>${fmt(B, adB)}</th></tr>`;
+      TEXTS_BY[preset].forEach((text, i) => {
+        const tr = document.createElement("tr");
+        for (const variant of ["A", "B"]) {
+          const td = document.createElement("td");
+          const c = document.createElement("canvas");
+          c.width = 600; c.height = 800;
+          td.append(c); tr.append(td);
+          const s = createScene({ analysis: { text }, visual, seed: 30 + i, label: `FONT A/B · ${variant}`, fontOverride: variant === "B" ? B : null });
+          s.still = true;
+          const ctx = c.getContext("2d");
+          ctx.setTransform(600 / 1080, 0, 0, 600 / 1080, 0, 0);
+          drawPoster(ctx, s, 4);
+          const res = check(s);
+          const n = document.createElement("div");
+          n.className = "note" + (res.length === 1 ? " ok" : "");
+          n.textContent = res.join(" · ");
+          td.append(n);
+        }
+        $("tbl").append(tr);
+      });
+    }
+    $("preset").addEventListener("change", () => { setB(false); render(); });
+    $("reset").addEventListener("click", () => { setB(false); render(); });
+    $("go").addEventListener("click", render);
+    setB(true);
+    render();
+  </script>
+</body>
+</html>

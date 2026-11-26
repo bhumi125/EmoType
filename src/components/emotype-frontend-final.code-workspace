@@ -1,0 +1,13 @@
+{
+	"folders": [
+		{
+			"name": "emotype-frontend-final",
+			"path": "../.."
+		},
+		{
+			"name": "docs",
+			"path": "../../../emotype-patch-bgdefault2/docs"
+		}
+	],
+	"settings": {}
+}

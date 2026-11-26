@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <title>EMOTYPE · Font comparison (dev only)</title>
+  <style>
+    body { margin: 0; padding: 24px; background: #0e0a24; color: #f5f2ff; font-family: "Noto Sans Thai Variable", system-ui, sans-serif; }
+    h1 { font-size: 16px; letter-spacing: .2em; font-weight: 500; }
+    .bar { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin: 10px 0 18px; font-size: 14px; }
+    select, button { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid #555; background: #1b1440; color: #fff; }
+    .status { font-size: 13px; color: #ffd9a0; }
+    table { border-collapse: separate; border-spacing: 14px 18px; }
+    th { font: 500 12px system-ui; letter-spacing: .14em; color: #cfc8ff; text-align: left; }
+    td { vertical-align: top; }
+    canvas { width: 300px; aspect-ratio: 3/4; border-radius: 10px; border: 1px solid #ffffff33; display: block; }
+    .glyphs { font-size: 54px; line-height: 1.9; padding: 18px 22px; border-radius: 12px; background: #1b1440; border: 1px solid #ffffff22; margin: 6px 0 18px; }
+    .glyphs small { display: block; font: 12px system-ui; color: #aaa; line-height: 1.4; letter-spacing: .1em; }
+  </style>
+</head>
+<body>
+  <h1>EMOTYPE — FONT COMPARISON (DEV ONLY)</h1>
+  <p style="font-size:13px;color:#aaa">เปิดด้วย <code>npm run dev</code> → <code>/dev/font-compare.html</code> · ซ้าย = Noto Sans Thai เดิม · ขวา = ฟอนต์จาก Font Registry (ต้องวางไฟล์ไว้ใน <code>public/fonts/</code> ก่อน)</p>
+  <div class="bar">
+    <label>typographyPreset <select id="preset"></select></label>
+    <button id="go">render</button>
+    <span class="status" id="status"></span>
+  </div>
+  <div id="glyphs"></div>
+  <table id="tbl"></table>
+  <script type="module">
+    import "@fontsource-variable/noto-sans-thai";
+    import "@fontsource-variable/noto-serif-thai";
+    import "@fontsource-variable/jost";
+    import { createScene, drawPoster, ensurePosterFonts } from "/src/lib/posterRenderer.js";
+    import { FONT_REGISTRY, loadFontFamily, fontDebug } from "/src/lib/fontRegistry.js";
+
+    const FAMILY_FOR = {
+      "angular-tension": ["burn-fracture", ["#3A0F1A", "#C0392B", "#FF8A4C"]],
+      "light-dissolving": ["mist-dissolve", ["#3A4660", "#8A9BB8", "#C9D2E3"]],
+      "airy-display": ["solar-silk", ["#8A4B2E", "#F2B36B", "#FFE2A8"]],
+      "controlled-offset": ["nervous-haze", ["#2B2540", "#6B5E8C", "#A99CC9"]],
+      "balanced-air": ["gentle-veil", ["#A9BFCD", "#E0DDE8", "#B5D8D9"]],
+      "compressed-readable": ["granular-liquid", ["#3B3A2A", "#7D7A52", "#B8B48A"]],
+      "sudden-reveal": ["radiant-bloom", ["#4A2A7A", "#F2C6FF", "#FFF2B8"]],
+      "purposeful-slant": ["forward-tension", ["#1E3050", "#4F8FC0", "#A8E0F0"]]
+    };
+    // per preset: short · medium · tone/vowel-heavy · long (tests fallback + overflow)
+    const LONG = "วันนี้รู้สึกหลายอย่างปนกันจนพูดไม่ถูก แต่ก็อยากจดไว้ให้ตัวเองได้อ่านในวันพรุ่งนี้";
+    const TEXTS_BY = {
+      "angular-tension": ["วันนี้โกรธมาก", "ทำไมต้องเป็นฉันทุกครั้ง", "เจ็บใจที่สุด ไม่ไหวแล้วนะ", "น้ำตาไหล แต่ยังสู้ต่อ", LONG],
+      "airy-display": ["ดีใจจังเลย", "วันนี้ได้ทำสิ่งที่ชอบทั้งวัน", "ยิ้มกว้างที่สุด ปู่ย่าก็ชื่นใจ", LONG],
+      "light-dissolving": ["เหนื่อยเหลือเกิน", "วันนี้ผิดหวังมาก", "น้ำตาไหลเงียบ ๆ ไม่อยากคุยกับใคร", LONG],
+      "controlled-offset": ["กังวลนิดหน่อย", "ไม่แน่ใจว่าจะผ่านไหม", "ใจเต้นแรง กลัวพรุ่งนี้จะพัง", LONG],
+      "balanced-air": ["พักก่อนก็ได้นะ", "ขอพักหน่อยนะ", "โล่งใจที่สุด ได้หายใจลึก ๆ แล้ว", LONG],
+      "compressed-readable": ["ไม่ชอบเลย", "รู้สึกขยะแขยงนิด ๆ", "ฝืดคอ กลืนไม่ลงจริง ๆ นี่แหละ", LONG],
+      "sudden-reveal": ["ว้าว! สุดยอด", "ไม่น่าเชื่อเลยว่าจะได้", "ตื่นเต้นสุด ๆ ปิ๊งไอเดียใหม่!", LONG],
+      "purposeful-slant": ["ไปต่อให้ถึง", "ก้าวไปข้างหน้า", "สู้ต่อไม่ถอย ฝันยังไม่จบ ปีนี้แหละ", LONG]
+    };
+    const GLYPHS = "ปั้น ปี่ ฟื้น ฝุ่น ญี่ปุ่น ฎีกา ฐาน ฤๅษี กุ๊ก จ๊ะ น้ำ ผู้ใหญ่ สู้ ที่สุด";
+
+    const sel = document.getElementById("preset");
+    for (const k of Object.keys(FONT_REGISTRY)) sel.add(new Option(k, k));
+    const q = new URLSearchParams(location.search).get("preset");
+    if (q) sel.value = q;
+
+    async function render() {
+      const preset = sel.value;
+      const entry = FONT_REGISTRY[preset];
+      await ensurePosterFonts();
+      await Promise.all([entry.main, entry.accent].filter(Boolean).map(loadFontFamily));
+      const d = fontDebug(preset);
+      document.getElementById("status").textContent = `main: ${d.main} · accent: ${d.accent}`;
+
+      // raw glyph strip: vowel / tone-mark collisions are easiest to see here
+      const g = document.getElementById("glyphs");
+      g.innerHTML = "";
+      const fams = [["Noto Sans Thai (เดิม)", '"Noto Sans Thai Variable"'], [`main · ${entry.main}`, `"${entry.main}", "Noto Sans Thai Variable"`]];
+      if (entry.accent) fams.push([`accent · ${entry.accent}`, `"${entry.accent}", "Noto Sans Thai Variable"`]);
+      for (const [label, fam] of fams) {
+        const div = document.createElement("div");
+        div.className = "glyphs";
+        div.style.fontFamily = fam;
+        div.innerHTML = `<small>${label}</small>${GLYPHS}`;
+        g.append(div);
+      }
+
+      const [family, palette] = FAMILY_FOR[preset];
+      const visual = { palette, blur: 20, fontWeight: 350, flowSpeed: 0.35, letterSpacing: "0.04em", layerCount: 3, distortion: 0.12, style: "aurora-typography", visualFamily: family, typographyPreset: preset };
+      const tbl = document.getElementById("tbl");
+      tbl.innerHTML = "<tr><th>NOTO SANS THAI (เดิม)</th><th>FONT REGISTRY</th></tr>";
+      (TEXTS_BY[preset] || TEXTS_BY["angular-tension"]).forEach((text, i) => {
+        const tr = document.createElement("tr");
+        for (const registryFonts of [false, true]) {
+          const td = document.createElement("td");
+          const c = document.createElement("canvas");
+          c.width = 600; c.height = 800;
+          td.append(c); tr.append(td);
+          const s = createScene({ analysis: { text }, visual, seed: 30 + i, label: registryFonts ? "FONT REGISTRY" : "NOTO SANS THAI", registryFonts });
+          if (registryFonts && s.fontNotes.length) {
+            const n = document.createElement("div");
+            n.style.cssText = "font:11px system-ui;color:#ffd9a0;margin-top:4px;max-width:300px";
+            n.textContent = "fallback: " + s.fontNotes.join(" · ");
+            td.append(n);
+          }
+          s.still = true;
+          const ctx = c.getContext("2d");
+          ctx.setTransform(600 / 1080, 0, 0, 600 / 1080, 0, 0);
+          drawPoster(ctx, s, 4);
+        }
+        tbl.append(tr);
+      });
+    }
+    document.getElementById("go").addEventListener("click", render);
+    render();
+  </script>
+</body>
+</html>

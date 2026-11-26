@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="th">
+
+<head>
+  <meta charset="UTF-8" />
+  <title>EMOTYPE · Background Motion — all Visual Families (dev only)</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 20px;
+      background: #0e0a24;
+      color: #f5f2ff;
+      font-family: "Noto Sans Thai Variable", system-ui, sans-serif;
+    }
+
+    h1 {
+      font-size: 15px;
+      letter-spacing: .2em;
+      font-weight: 500;
+      margin: 0 0 4px;
+    }
+
+    p.lead {
+      font-size: 12px;
+      color: #aaa;
+      margin: 0 0 10px;
+      max-width: 1100px;
+      line-height: 1.6;
+    }
+
+    .bar {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: end;
+      margin: 8px 0 14px;
+      font-size: 13px;
+    }
+
+    .bar label {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      color: #cfc8ff;
+    }
+
+    input,
+    button {
+      font: inherit;
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid #555;
+      background: #1b1440;
+      color: #fff;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(var(--cols, 4), max-content);
+      gap: 14px;
+    }
+
+    .tile canvas {
+      width: var(--w, 270px);
+      aspect-ratio: 3/4;
+      display: block;
+      border-radius: 10px;
+      border: 1px solid #ffffff33;
+    }
+
+    .tag {
+      font: 600 12px system-ui;
+      letter-spacing: .06em;
+      color: #ffd9a0;
+      margin: 0 0 2px;
+    }
+
+    .sub {
+      font: 10px ui-monospace, Consolas, monospace;
+      color: #c9c2e8;
+      margin: 0 0 5px;
+    }
+  </style>
+</head>
+
+<body>
+  <h1>BACKGROUND MOTION — ALL VISUAL FAMILIES (DEV ONLY)</h1>
+  <p class="lead">
+    Renderer ปัจจุบัน (production) · palette / renderHints / motionPreset ตาม mock ของ Visual Contract v3 · ฟอนต์ตาม
+    Font Mapping v1
+    · <code>flowSpeed</code> ตั้งเท่ากันทุกช่องเพื่อเทียบรูปแบบ (ค่าจริงจาก Backend ต่างกันตามอารมณ์ — ดูใน DEBUG) ·
+    <code>?flow=0.4</code> · <code>?fams=nervous-haze,radiant-bloom</code>
+  </p>
+  <div class="bar">
+    <label>visual.flowSpeed <input id="flow" type="number" step="0.05" min="0" max="1" value="0.4"
+        style="width:80px" /></label>
+    <button id="apply">apply</button>
+    <button id="pause">⏸ pause</button>
+  </div>
+  <div class="grid" id="grid"></div>
+  <script type="module">
+    import "@fontsource-variable/noto-sans-thai";
+    import "@fontsource-variable/noto-serif-thai";
+    import "@fontsource-variable/jost";
+    import { createScene, drawPoster, ensurePosterFonts, speedFactor } from "/src/lib/posterRenderer.js";
+    import { loadArtworkFonts } from "/src/lib/fontRegistry.js";
+
+    // same values as dev/mock-server.mjs (Visual Contract v3); text = one typical sentence per emotion
+    const FAMILIES = {
+      "solar-silk": { emo: "Joy", pal: ["#8A4B2E", "#F2B36B", "#FFE2A8"], motion: "expanding-wave", typo: "airy-display", text: "วันนี้ได้ทำสิ่งที่ชอบทั้งวัน", hints: { grain: 0.15, fracture: 0, jitter: 0, veil: 0.4, spread: 0.8, anchor: 0.45, direction: 0.35 } },
+      "mist-dissolve": { emo: "Sadness", pal: ["#3A4660", "#8A9BB8", "#C9D2E3"], motion: "slow-dissolve", typo: "light-dissolving", text: "น้ำตาไหลเงียบ ๆ ไม่อยากคุยกับใคร", hints: { grain: 0.2, fracture: 0, jitter: 0.05, veil: 0.8, spread: 0.3, anchor: 0.3, direction: 0.2 } },
+      "nervous-haze": { emo: "Anxiety", pal: ["#2B2540", "#6B5E8C", "#A99CC9"], motion: "uneasy-drift", typo: "controlled-offset", text: "ใจเต้นแรง กลัวพรุ่งนี้จะพัง", hints: { grain: 0.3, fracture: 0.15, jitter: 0.55, veil: 0.5, spread: 0.3, anchor: 0.35, direction: 0.3 } },
+      "gentle-veil": { emo: "Relief", pal: ["#A9BFCD", "#E0DDE8", "#B5D8D9"], motion: "slow-breathing", typo: "balanced-air", text: "โล่งใจที่สุด ได้หายใจลึก ๆ แล้ว", hints: { grain: 0.1, fracture: 0, jitter: 0, veil: 0.7, spread: 0.6, anchor: 0.5, direction: 0.15 } },
+      "granular-liquid": { emo: "Disgust", pal: ["#3B3A2A", "#7D7A52", "#B8B48A"], motion: "resistant-flow", typo: "compressed-readable", text: "รู้สึกขยะแขยงนิด ๆ", hints: { grain: 0.75, fracture: 0.1, jitter: 0.1, veil: 0.3, spread: 0.3, anchor: 0.6, direction: 0.3 } },
+      "radiant-bloom": { emo: "Surprise", pal: ["#4A2A7A", "#F2C6FF", "#FFF2B8"], motion: "expand-decay", typo: "sudden-reveal", text: "ว้าว! ไม่น่าเชื่อเลยว่าจะได้", hints: { grain: 0.15, fracture: 0.05, jitter: 0.05, veil: 0.4, spread: 0.85, anchor: 0.45, direction: 0.2 } },
+      "forward-tension": { emo: "Hope", pal: ["#1E3050", "#4F8FC0", "#A8E0F0"], motion: "forward-drift", typo: "purposeful-slant", text: "สู้ต่อไม่ถอย ฝันยังไม่จบ ปีนี้แหละ", hints: { grain: 0.2, fracture: 0.15, jitter: 0.05, veil: 0.3, spread: 0.45, anchor: 0.65, direction: 0.85 } },
+      "burn-fracture": { emo: "Anger · reference (production B)", pal: ["#3A0F1A", "#C0392B", "#FF8A4C"], motion: "directional-rupture", typo: "angular-tension", text: "วันนี้โกรธมาก ไม่ไหวแล้วนะ", hints: { grain: 0.38, fracture: 0.9, jitter: 0.24, veil: 0.05, spread: 0.42, anchor: 0.68, direction: 0.82 } }
+    };
+    const q = new URLSearchParams(location.search);
+    const keys = (q.get("fams") || Object.keys(FAMILIES).join(",")).split(",").filter((k) => FAMILIES[k]);
+    const grid = document.getElementById("grid");
+    grid.style.setProperty("--cols", q.get("cols") || Math.min(4, keys.length));
+    if (q.get("w")) grid.style.setProperty("--w", q.get("w") + "px");
+    if (q.get("flow")) document.getElementById("flow").value = q.get("flow");
+
+    let tiles = [], paused = false, last = 0, T = 0;
+    async function build() {
+      await ensurePosterFonts();
+      await Promise.all(keys.map((k) => loadArtworkFonts(FAMILIES[k].typo, 8000)));
+      const flow = Number(document.getElementById("flow").value);
+      grid.innerHTML = "";
+      tiles = keys.map((id) => {
+        const F = FAMILIES[id];
+        const visual = {
+          palette: F.pal, blur: 20, fontWeight: 350, flowSpeed: flow, letterSpacing: "0.06em", layerCount: 3, distortion: 0.12, style: "aurora-typography",
+          visualFamily: id, motionPreset: F.motion, typographyPreset: F.typo, renderHints: F.hints, blendMode: "single-family"
+        };
+        const scene = createScene({ analysis: { text: F.text }, visual, seed: 21, label: "BACKGROUND MOTION · CURRENT" });
+        const wrap = document.createElement("div");
+        wrap.className = "tile";
+        wrap.innerHTML = `<div class="tag">${id} · ${F.emo}</div><div class="sub">flowSpeed ${flow.toFixed(2)} → bg ${scene.bgFlow.toFixed(2)} · ${F.motion}</div>`;
+        const c = document.createElement("canvas");
+        c.width = 540; c.height = 720;
+        wrap.append(c);
+        grid.append(wrap);
+        return { id, c, scene, ctx: c.getContext("2d"), speed: speedFactor(scene.v) };
+      });
+      T = 0;
+    }
+    function frame(now) {
+      const dt = last ? Math.min(0.05, (now - last) / 1000) : 0;
+      last = now;
+      if (!paused) T += dt;
+      for (const tl of tiles) { tl.ctx.setTransform(0.5, 0, 0, 0.5, 0, 0); drawPoster(tl.ctx, tl.scene, T * tl.speed); }
+      requestAnimationFrame(frame);
+    }
+    document.getElementById("apply").onclick = build;
+    document.getElementById("pause").onclick = (e) => { paused = !paused; e.target.textContent = paused ? "▶ play" : "⏸ pause"; };
+    await build();
+    // deterministic capture for clips (seconds → JPEG per tile)
+    window.__frameAt = (sec) => tiles.map((tl) => { tl.ctx.setTransform(0.5, 0, 0, 0.5, 0, 0); drawPoster(tl.ctx, tl.scene, sec * tl.speed); return tl.c.toDataURL("image/jpeg", 0.92); });
+    window.__meta = () => tiles.map((tl) => ({ id: tl.id, flow: tl.scene.v.flowSpeed, bg: tl.scene.bgFlow, motion: FAMILIES[tl.id].motion, emo: FAMILIES[tl.id].emo }));
+    window.__ready = true;
+    requestAnimationFrame(frame);
+  </script>
+</body>
+
+</html>

@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <title>EMOTYPE · Background Motion A/B — Burn Fracture (dev only)</title>
+  <style>
+    body { margin: 0; padding: 20px; background: #0e0a24; color: #f5f2ff; font-family: "Noto Sans Thai Variable", system-ui, sans-serif; }
+    h1 { font-size: 15px; letter-spacing: .2em; font-weight: 500; margin: 0 0 4px; }
+    p.lead { font-size: 12px; color: #aaa; margin: 0 0 10px; max-width: 1100px; line-height: 1.6; }
+    .bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; margin: 8px 0 14px; font-size: 13px; }
+    .bar label { display: flex; flex-direction: column; gap: 3px; color: #cfc8ff; }
+    input, button { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid #555; background: #1b1440; color: #fff; }
+    input[type=text] { width: 300px; }
+    .grid { display: grid; grid-template-columns: repeat(var(--cols, 3), max-content); gap: 14px; }
+    .tile { position: relative; }
+    .tile canvas { width: var(--w, 330px); aspect-ratio: 3/4; display: block; border-radius: 10px; border: 1px solid #ffffff33; }
+    .tag { font: 600 12px system-ui; letter-spacing: .08em; color: #ffd9a0; margin: 0 0 5px; }
+    .dbg { position: absolute; left: 8px; bottom: 8px; font: 10px/1.45 ui-monospace, Consolas, monospace; color: #e6fff0; background: #000a; padding: 5px 7px; border-radius: 6px; pointer-events: none; }
+    body.clean .dbg, body.clean .bar, body.clean p.lead, body.clean h1 { display: none; }
+    body.rec { padding: 10px; } body.rec .bar, body.rec p.lead, body.rec h1 { display: none; }
+  </style>
+</head>
+<body>
+  <h1>BACKGROUND MOTION A/B — BURN FRACTURE (DEV ONLY)</h1>
+  <p class="lead">
+    ตัวคูณมีผลเฉพาะพื้นหลัง/material layers (<code>effectiveBackgroundFlow = clamp(flowSpeed × boost, 0.1, 0.95)</code>) — หัวเรื่องและ accent ใช้เวลาเดิม ไม่สั่น
+    · แถวบน = เส้นแสงเดิม (เพิ่มความเร็วอย่างเดียว) · แถวล่าง = pressure → rupture → recoil/settle
+    · ข้อความ ฟอนต์ palette seed เดียวกันทุกช่อง · <code>?tiles=B-streaks,B-rupture</code> เลือกช่อง · <code>?clean</code> ซ่อนตัวควบคุม
+  </p>
+  <div class="bar">
+    <label>ข้อความ <input id="text" type="text" value="วันนี้โกรธมาก ไม่ไหวแล้วนะ" /></label>
+    <label>visual.flowSpeed (จาก API) <input id="flow" type="number" step="0.05" min="0" max="1" value="0.4" style="width:80px" /></label>
+    <button id="apply">apply</button>
+    <button id="pause">⏸ pause</button>
+    <button id="still">ภาพนิ่ง (reduced motion)</button>
+  </div>
+  <div class="grid" id="grid"></div>
+  <script type="module">
+    import "@fontsource-variable/noto-sans-thai";
+    import "@fontsource-variable/noto-serif-thai";
+    import "@fontsource-variable/jost";
+    import { createScene, drawPoster, ensurePosterFonts, speedFactor } from "/src/lib/posterRenderer.js";
+    import { loadArtworkFonts } from "/src/lib/fontRegistry.js";
+
+    const ALL = {
+      "A-streaks": { boost: 1.0, pattern: "streaks", tag: "A ×1.0 · เดิม (ก่อนเลือก)" },
+      "B-streaks": { boost: 1.6, pattern: "streaks", tag: "B ×1.6 · เร็วขึ้นอย่างเดียว" },
+      "C-streaks": { boost: 2.0, pattern: "streaks", tag: "C ×2.0 · เร็วขึ้นอย่างเดียว" },
+      "A-rupture": { boost: 1.0, pattern: "rupture", tag: "A ×1.0 · fracture/shear" },
+      "B-rupture": { boost: 1.6, pattern: "rupture", tag: "B ×1.6 · fracture/shear · PRODUCTION" },
+      "C-rupture": { boost: 2.0, pattern: "rupture", tag: "C ×2.0 · fracture/shear" }
+    };
+    const q = new URLSearchParams(location.search);
+    if (q.has("clean")) document.body.classList.add("clean");
+    if (q.has("rec")) document.body.classList.add("rec");
+    const keys = (q.get("tiles") || Object.keys(ALL).join(",")).split(",").filter((k) => ALL[k]);
+    const grid = document.getElementById("grid");
+    grid.style.setProperty("--cols", q.get("cols") || Math.min(3, keys.length));
+    if (q.get("w")) grid.style.setProperty("--w", q.get("w") + "px");
+    if (q.get("text")) document.getElementById("text").value = q.get("text");
+
+    // Burn Fracture as the backend sends it (Mapping v3): red palette, high fracture/direction
+    const visualFor = (flow) => ({
+      palette: ["#3A0F1A", "#C0392B", "#FF8A4C"], blur: 20, fontWeight: 350, flowSpeed: flow, letterSpacing: "0.04em", layerCount: 3, distortion: 0.12,
+      style: "aurora-typography", visualFamily: "burn-fracture", motionPreset: "directional-rupture", typographyPreset: "angular-tension",
+      shaderPreset: "hot-fractured-fluid", renderHints: { grain: 0.38, fracture: 0.9, jitter: 0.24, veil: 0.05, spread: 0.42, anchor: 0.68, direction: 0.82 }
+    });
+
+    let tiles = [];
+    let paused = false, still = false, last = 0, T = 0;
+
+    async function build() {
+      await ensurePosterFonts();
+      await loadArtworkFonts("angular-tension", 8000);
+      const text = document.getElementById("text").value;
+      const visual = visualFor(Number(document.getElementById("flow").value));
+      grid.innerHTML = "";
+      tiles = keys.map((key) => {
+        const conf = ALL[key];
+        const wrap = document.createElement("div");
+        wrap.className = "tile";
+        const tag = document.createElement("div");
+        tag.className = "tag";
+        tag.textContent = conf.tag;
+        const c = document.createElement("canvas");
+        c.width = 540; c.height = 720;
+        const dbg = document.createElement("div");
+        dbg.className = "dbg";
+        wrap.append(tag, c, dbg);
+        grid.append(wrap);
+        const scene = createScene({ analysis: { text }, visual, seed: 77, label: "BG MOTION · " + key, bgMotion: { boost: conf.boost, pattern: conf.pattern } });
+        dbg.textContent = [
+          `visual.flowSpeed        ${visual.flowSpeed}`,
+          `effectiveBackgroundFlow ${scene.bgFlow.toFixed(2)}  (×${scene.bgBoost})`,
+          `visualFamily            ${visual.visualFamily}`,
+          `motionPreset            ${visual.motionPreset}`,
+          `pattern                 ${scene.bgPattern}`,
+          `fracture ${visual.renderHints.fracture} · direction ${visual.renderHints.direction}`
+        ].join("\n");
+        return { c, scene, ctx: c.getContext("2d"), speed: speedFactor(scene.v) };
+      });
+      T = 0;
+    }
+
+    function frame(now) {
+      const dt = last ? Math.min(0.05, (now - last) / 1000) : 0;
+      last = now;
+      if (!paused && !still) T += dt;
+      for (const tl of tiles) {
+        tl.scene.still = still;
+        tl.ctx.setTransform(0.5, 0, 0, 0.5, 0, 0);
+        drawPoster(tl.ctx, tl.scene, T * tl.speed); // same time base as ArtworkCanvas
+      }
+      requestAnimationFrame(frame);
+    }
+
+    document.getElementById("apply").onclick = build;
+    document.getElementById("pause").onclick = (e) => { paused = !paused; e.target.textContent = paused ? "▶ play" : "⏸ pause"; };
+    document.getElementById("still").onclick = (e) => { still = !still; e.target.textContent = still ? "▶ motion" : "ภาพนิ่ง (reduced motion)"; };
+    await build();
+    // deterministic capture for clips: draw every tile at time T (seconds) and return JPEG frames
+    window.__frameAt = (sec) => tiles.map((tl) => {
+      tl.scene.still = false;
+      tl.ctx.setTransform(0.5, 0, 0, 0.5, 0, 0);
+      drawPoster(tl.ctx, tl.scene, sec * tl.speed);
+      return tl.c.toDataURL("image/jpeg", 0.92);
+    });
+    window.__ready = true;
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>

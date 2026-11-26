@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <title>EMOTYPE · Visual Family test sheet (dev only)</title>
+  <style>
+    body { margin: 0; padding: 24px; background: #0e0a24; color: #f5f2ff; font-family: system-ui, sans-serif; }
+    h1 { font-size: 16px; letter-spacing: .2em; font-weight: 500; }
+    form { margin: 12px 0 20px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    input[type=text] { width: 420px; padding: 8px 12px; border-radius: 8px; border: 1px solid #555; background: #1b1440; color: #fff; font-size: 15px; }
+    .grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; }
+    figure { margin: 0; }
+    canvas { width: 100%; aspect-ratio: 3/4; border-radius: 10px; border: 1px solid #ffffff33; display: block; }
+    figcaption { font-size: 12px; margin-top: 6px; color: #cfc8ff; letter-spacing: .08em; }
+  </style>
+</head>
+<body>
+  <h1>EMOTYPE — VISUAL FAMILY TEST SHEET (DEV ONLY)</h1>
+  <p style="font-size:13px;color:#aaa">เปิดด้วย <code>npm run dev</code> แล้วไปที่ <code>/dev/families.html</code> · ข้อความเดียวกัน ต่างกันแค่ visualFamily (ใช้ palette ชุดเดียวกัน) เพื่อดูว่ารูปทรง พื้นผิว และการเคลื่อนไหวต่างกันจริง ไม่ใช่แค่สี</p>
+  <form id="f">
+    <input type="text" id="t" value="วันนี้เหนื่อยมาก แต่ดีใจที่ทำงานสำเร็จ" />
+    <label><input type="checkbox" id="anim" checked /> animate</label>
+    <label><input type="checkbox" id="pal" /> ใช้ palette ต่างกันตามตระกูล</label>
+    <button>render</button>
+  </form>
+  <div class="grid" id="g"></div>
+  <script type="module">
+    import "@fontsource-variable/noto-sans-thai";
+    import "@fontsource-variable/noto-serif-thai";
+    import "@fontsource-variable/jost";
+    import { createScene, drawPoster, ensurePosterFonts, FAMILY_INFO, speedFactor } from "/src/lib/posterRenderer.js";
+
+    const SAME = ["#58438D", "#90DCCB", "#E9AFC9"];
+    const PALS = {
+      "solar-silk": ["#8A4B2E", "#F2B36B", "#FFE2A8"], "mist-dissolve": ["#3A4660", "#8A9BB8", "#C9D2E3"],
+      "burn-fracture": ["#3A0F1A", "#C0392B", "#FF8A4C"], "nervous-haze": ["#2B2540", "#6B5E8C", "#A99CC9"],
+      "gentle-veil": ["#A9BFCD", "#E0DDE8", "#B5D8D9"], "granular-liquid": ["#3B3A2A", "#7D7A52", "#B8B48A"],
+      "radiant-bloom": ["#4A2A7A", "#F2C6FF", "#FFF2B8"], "forward-tension": ["#1E3050", "#4F8FC0", "#A8E0F0"]
+    };
+    const families = [null, ...Object.keys(FAMILY_INFO)];
+    let raf = 0;
+
+    async function render() {
+      cancelAnimationFrame(raf);
+      await ensurePosterFonts();
+      const text = document.getElementById("t").value;
+      const g = document.getElementById("g");
+      g.innerHTML = "";
+      const items = families.map((fam, i) => {
+        const fig = document.createElement("figure");
+        const c = document.createElement("canvas");
+        c.width = 540; c.height = 720;
+        const cap = document.createElement("figcaption");
+        cap.textContent = fam ? `${FAMILY_INFO[fam].name} (${fam})` : "LEGACY AURORA (no visualFamily)";
+        fig.append(c, cap); g.append(fig);
+        const palette = document.getElementById("pal").checked && fam ? PALS[fam] : SAME;
+        const visual = { palette, blur: 20, fontWeight: 350, flowSpeed: 0.35, letterSpacing: "0.06em", layerCount: 3, distortion: 0.12, style: "aurora-typography", ...(fam ? { visualFamily: fam } : {}) };
+        const scene = createScene({ analysis: { text, positiveWords: [], negativeWords: [] }, visual, seed: 7 + i, label: "DEV TEST" });
+        const ctx = c.getContext("2d");
+        ctx.setTransform(0.5, 0, 0, 0.5, 0, 0);
+        return { ctx, scene, t: 3 };
+      });
+      let last = performance.now();
+      const tick = (now) => {
+        const dt = Math.min(0.05, (now - last) / 1000); last = now;
+        for (const it of items) {
+          if (document.getElementById("anim").checked) it.t += dt * speedFactor(it.scene.v);
+          drawPoster(it.ctx, it.scene, it.t);
+        }
+        raf = requestAnimationFrame(tick);
+      };
+      raf = requestAnimationFrame(tick);
+    }
+    document.getElementById("f").addEventListener("submit", (e) => { e.preventDefault(); render(); });
+    render();
+  </script>
+</body>
+</html>
